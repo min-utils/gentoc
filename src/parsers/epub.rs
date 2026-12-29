@@ -21,7 +21,7 @@ pub fn parse_file(path: &Path) -> Result<Vec<Heading>, GentocError> {
     let ncx_names: Vec<String> = (0..archive.len())
         .filter_map(|i| {
             let entry = archive.by_index(i).ok()?;
-            let name = entry.name().to_string();
+            let name = entry.name().ok()?.into_owned();
             name.to_ascii_lowercase().ends_with(".ncx").then_some(name)
         })
         .collect();
@@ -43,7 +43,7 @@ pub fn parse_file(path: &Path) -> Result<Vec<Heading>, GentocError> {
     let html_names: Vec<String> = (0..archive.len())
         .filter_map(|i| {
             let entry = archive.by_index(i).ok()?;
-            let name = entry.name().to_string();
+            let name = entry.name().ok()?.into_owned();
             let lower = name.to_ascii_lowercase();
             (lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm"))
                 .then_some(name)
@@ -77,20 +77,20 @@ pub fn parse_ncx(xml: &str) -> Result<Vec<Heading>, String> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => match local_name(e.name().as_ref()) {
-                b"navPoint" => depth += 1,
-                b"navLabel" => in_nav_label = true,
-                b"text" if in_nav_label => {
+                "navPoint" => depth += 1,
+                "navLabel" => in_nav_label = true,
+                "text" if in_nav_label => {
                     in_text = true;
                     text_buf.clear();
                 }
                 _ => {}
             },
             Ok(Event::Text(ref e)) if in_text => {
-                let text = e.unescape().map_err(|err| err.to_string())?;
+                let text = e.xml_content(quick_xml::XmlVersion::default());
                 text_buf.push_str(&text);
             }
             Ok(Event::End(ref e)) => match local_name(e.name().as_ref()) {
-                b"text" => {
+                "text" => {
                     if in_text {
                         let title = text_buf.trim();
                         if !title.is_empty() && depth > 0 {
@@ -100,8 +100,8 @@ pub fn parse_ncx(xml: &str) -> Result<Vec<Heading>, String> {
                     }
                     in_text = false;
                 }
-                b"navLabel" => in_nav_label = false,
-                b"navPoint" => depth = depth.saturating_sub(1),
+                "navLabel" => in_nav_label = false,
+                "navPoint" => depth = depth.saturating_sub(1),
                 _ => {}
             },
             Ok(Event::Eof) => break,
@@ -114,9 +114,9 @@ pub fn parse_ncx(xml: &str) -> Result<Vec<Heading>, String> {
     Ok(headings)
 }
 
-fn local_name(raw: &[u8]) -> &[u8] {
-    match raw.iter().position(|&b| b == b':') {
-        Some(idx) => &raw[idx + 1..],
+fn local_name(raw: &str) -> &str {
+    match raw.split_once(':') {
+        Some((_, local)) => local,
         None => raw,
     }
 }

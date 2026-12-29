@@ -53,29 +53,29 @@ pub fn parse_document_xml(xml: &str) -> Result<Vec<Heading>, String> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => match e.name().as_ref() {
-                b"w:p" => {
+                "w:p" => {
                     in_paragraph = true;
                     heading_level = None;
                     current_text.clear();
                 }
-                b"w:t" if in_paragraph && heading_level.is_some() => {
+                "w:t" if in_paragraph && heading_level.is_some() => {
                     in_text = true;
                 }
-                b"w:pStyle" if in_paragraph => {
+                "w:pStyle" if in_paragraph => {
                     heading_level = extract_val_attr(e);
                 }
                 _ => {}
             },
-            Ok(Event::Empty(ref e)) if e.name().as_ref() == b"w:pStyle" && in_paragraph => {
+            Ok(Event::Empty(ref e)) if e.name().as_ref() == "w:pStyle" && in_paragraph => {
                 heading_level = extract_val_attr(e);
             }
             Ok(Event::Text(ref e)) if in_text => {
-                let text = e.unescape().map_err(|err| err.to_string())?;
+                let text = e.xml_content(quick_xml::XmlVersion::default());
                 current_text.push_str(&text);
             }
             Ok(Event::End(ref e)) => match e.name().as_ref() {
-                b"w:t" => in_text = false,
-                b"w:p" => {
+                "w:t" => in_text = false,
+                "w:p" => {
                     if let Some(level) = heading_level.take() {
                         let title = current_text.trim();
                         if !title.is_empty() {
@@ -100,9 +100,8 @@ pub fn parse_document_xml(xml: &str) -> Result<Vec<Heading>, String> {
 
 fn extract_val_attr(e: &quick_xml::events::BytesStart<'_>) -> Option<usize> {
     for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == b"w:val" {
-            let val = String::from_utf8_lossy(&attr.value);
-            return parse_heading_level(&val);
+        if attr.key.as_ref() == "w:val" {
+            return parse_heading_level(&attr.value);
         }
     }
     None
